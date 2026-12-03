@@ -45,7 +45,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - name: Generate platform folders
-        run: tools/bootstrap_platforms.sh
+        run: bash tools/bootstrap_platforms.sh
       - name: Analyze
         working-directory: app
         run: |

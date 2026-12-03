@@ -30,9 +30,9 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
-      - run: tools/bootstrap_platforms.sh
+      - run: bash tools/bootstrap_platforms.sh
       - name: Bundle Hokkaidō pack for out-of-the-box offline use (if published)
-        run: tools/fetch_bundled_packs.sh "$DATA_BASE_URL" hokkaido || true
+        run: bash tools/fetch_bundled_packs.sh "$DATA_BASE_URL" hokkaido || true
       - name: Build APK
         working-directory: app
         run: flutter build apk --release --dart-define=DATA_BASE_URL=$DATA_BASE_URL
@@ -48,7 +48,7 @@ jobs:
         with: { channel: stable, cache: true }
       - name: Generate platform folders
         shell: bash
-        run: tools/bootstrap_platforms.sh
+        run: bash tools/bootstrap_platforms.sh
       - name: Build EXE
         working-directory: app
         run: flutter build windows --release --dart-define=DATA_BASE_URL=${{ env.DATA_BASE_URL }}
@@ -72,14 +72,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
-      - run: tools/bootstrap_platforms.sh
+      - run: bash tools/bootstrap_platforms.sh
       - name: Build PWA
         working-directory: app
         run: |
           flutter build web --release --base-href "/${{ github.event.repository.name }}/" \
             --dart-define=DATA_BASE_URL=
       - name: Serve data packs from the same origin (no CORS issues)
-        run: tools/fetch_bundled_packs.sh "https://github.com/${{ github.repository }}/releases/download/data-latest/" all app/build/web/data || true
+        run: bash tools/fetch_bundled_packs.sh "https://github.com/${{ github.repository }}/releases/download/data-latest/" all app/build/web/data || true
       - uses: actions/upload-pages-artifact@v3
         with: { path: app/build/web }
       - run: cd app/build && zip -qr ../../NihonTetsudo-web.zip web
@@ -101,7 +101,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
-      - run: tools/bootstrap_platforms.sh
+      - run: bash tools/bootstrap_platforms.sh
       - name: Build iOS / iPadOS (unsigned)
         working-directory: app
         run: flutter build ios --release --no-codesign --dart-define=DATA_BASE_URL=$DATA_BASE_URL
