@@ -156,58 +156,94 @@ def load_geojson(path, max_bytes=1_500_000_000):
 
 
 # ------------------------------------------------------------- wikidata
-def sparql(query: str, retries=4):
+def sparql(query: str, retries=3):
     url = SPARQL + "?" + urllib.parse.urlencode({"query": query, "format": "json"})
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/sparql-results+json"})
     for attempt in range(retries):
         try:
-            with urllib.request.urlopen(req, timeout=120) as r:
+            with urllib.request.urlopen(req, timeout=180) as r:
                 return json.load(r)["results"]["bindings"]
         except Exception as e:  # noqa: BLE001
-            wait = 10 * (attempt + 1)
+            wait = 15 * (attempt + 1)
             print(f"  SPARQL error ({e}); retrying in {wait}s", file=sys.stderr)
             time.sleep(wait)
-    raise RuntimeError("Wikidata query failed repeatedly")
+    return None  # caller decides; one slow prefecture must not stop the build
 
 
-def fetch_wikidata():
+# Light query: at most one subclass step and up to three administrative levels
+# (ward → city → prefecture). Unbounded P279*/P131* paths time out for Tokyo.
+STATION_QUERY = """
+  SELECT ?item ?ja ?kana ?en ?code ?coord WHERE {{
+    ?item wdt:P31/wdt:P279? wd:Q55488 ;
+          wdt:P131/wdt:P131?/wdt:P131? wd:{qid} .
+    ?item rdfs:label ?ja FILTER(lang(?ja) = "ja")
+    OPTIONAL {{ ?item wdt:P1814 ?kana }}
+    OPTIONAL {{ ?item rdfs:label ?en FILTER(lang(?en) = "en") }}
+    OPTIONAL {{ ?item wdt:P296 ?code }}
+    OPTIONAL {{ ?item wdt:P625 ?coord }}
+  }}"""
+
+# Fallback for very large prefectures: only what matching needs (label + coordinates),
+# then readings in a second small query.
+STATION_QUERY_MIN = """
+  SELECT ?item ?ja ?coord ?kana WHERE {{
+    ?item wdt:P31 wd:Q55488 ; wdt:P131/wdt:P131?/wdt:P131? wd:{qid} ; wdt:P625 ?coord .
+    ?item rdfs:label ?ja FILTER(lang(?ja) = "ja")
+    OPTIONAL {{ ?item wdt:P1814 ?kana }}
+  }}"""
+
+
+def _rows(bindings, code):
+    out = []
+    for r in bindings:
+        coord = r.get("coord", {}).get("value")
+        lat = lon = None
+        if coord:
+            m2 = re.match(r"Point\(([-\d.]+) ([-\d.]+)\)", coord)
+            if m2:
+                lon, lat = float(m2.group(1)), float(m2.group(2))
+        out.append({
+            "qid": r["item"]["value"].rsplit("/", 1)[-1],
+            "ja": r["ja"]["value"],
+            "kana": r.get("kana", {}).get("value"),
+            "en": r.get("en", {}).get("value"),
+            "code": r.get("code", {}).get("value"),
+            "lat": lat, "lon": lon, "pref": code,
+        })
+    return out
+
+
+def fetch_wikidata(cache: dict, cache_path=None, refresh=False):
+    """Fetches per prefecture, resuming from [cache] ({"13": [rows…]}) and saving
+    after every prefecture, so a timeout never loses earlier work."""
     prefs = sparql("""
       SELECT ?pref ?iso WHERE { ?pref wdt:P31 wd:Q50337 ; wdt:P300 ?iso . }""")
-    out = []
+    if prefs is None:
+        print("  Wikidata unavailable — building without new readings", file=sys.stderr)
+        return cache, ["all"]
+    failed = []
+    todo = []
     for p in prefs:
-        iso = p["iso"]["value"]  # 'JP-01'
-        m = re.match(r"JP-(\d\d)$", iso)
-        if not m:
+        m = re.match(r"JP-(\d\d)$", p["iso"]["value"])
+        if m:
+            todo.append((int(m.group(1)), p["pref"]["value"].rsplit("/", 1)[-1]))
+    for code, qid in sorted(todo):
+        if not refresh and str(code) in cache:
             continue
-        code = int(m.group(1))
-        qid = p["pref"]["value"].rsplit("/", 1)[-1]
         print(f"  Wikidata: prefecture {code:02d} ({qid})", file=sys.stderr)
-        rows = sparql(f"""
-          SELECT ?item ?ja ?kana ?en ?code ?coord WHERE {{
-            ?item wdt:P31/wdt:P279* wd:Q55488 ; wdt:P131* wd:{qid} .
-            ?item rdfs:label ?ja FILTER(lang(?ja) = "ja")
-            OPTIONAL {{ ?item wdt:P1814 ?kana }}
-            OPTIONAL {{ ?item rdfs:label ?en FILTER(lang(?en) = "en") }}
-            OPTIONAL {{ ?item wdt:P296 ?code }}
-            OPTIONAL {{ ?item wdt:P625 ?coord }}
-          }}""")
-        for r in rows:
-            coord = r.get("coord", {}).get("value")
-            lat = lon = None
-            if coord:
-                m2 = re.match(r"Point\(([-\d.]+) ([-\d.]+)\)", coord)
-                if m2:
-                    lon, lat = float(m2.group(1)), float(m2.group(2))
-            out.append({
-                "qid": r["item"]["value"].rsplit("/", 1)[-1],
-                "ja": r["ja"]["value"],
-                "kana": r.get("kana", {}).get("value"),
-                "en": r.get("en", {}).get("value"),
-                "code": r.get("code", {}).get("value"),
-                "lat": lat, "lon": lon, "pref": code,
-            })
-        time.sleep(2)  # be polite to the public endpoint
-    return out
+        b = sparql(STATION_QUERY.format(qid=qid))
+        if b is None:
+            print(f"  … retrying prefecture {code:02d} with the minimal query", file=sys.stderr)
+            b = sparql(STATION_QUERY_MIN.format(qid=qid))
+        if b is None:
+            failed.append(code)
+            continue
+        cache[str(code)] = _rows(b, code)
+        if cache_path:
+            with open(cache_path, "w", encoding="utf-8") as f:
+                json.dump(cache, f, ensure_ascii=False)
+        time.sleep(3)  # be polite to the public endpoint
+    return cache, failed
 
 
 def group_wikidata(rows):
@@ -307,16 +343,20 @@ def build(args):
     report.append(f"- N02 stations (merged): **{len(stations)}**, lines: **{len(lines)}**, operators: **{len(operators)}**")
 
     # ---- Wikidata enrichment
-    wd_rows = []
-    if args.wikidata_cache and os.path.exists(args.wikidata_cache) and not args.refresh_wikidata:
+    cache = {}
+    if args.wikidata_cache and os.path.exists(args.wikidata_cache):
         with open(args.wikidata_cache, encoding="utf-8") as f:
-            wd_rows = json.load(f)
-        print(f"Wikidata: {len(wd_rows)} cached rows", file=sys.stderr)
-    elif args.fetch_wikidata:
-        wd_rows = fetch_wikidata()
-        if args.wikidata_cache:
-            with open(args.wikidata_cache, "w", encoding="utf-8") as f:
-                json.dump(wd_rows, f, ensure_ascii=False)
+            loaded = json.load(f)
+        if isinstance(loaded, list):  # old flat format / test fixtures
+            for r in loaded:
+                cache.setdefault(str(r.get("pref")), []).append(r)
+        else:
+            cache = loaded
+        print(f"Wikidata: {sum(len(v) for v in cache.values())} cached rows", file=sys.stderr)
+    failed = []
+    if args.fetch_wikidata:
+        cache, failed = fetch_wikidata(cache, args.wikidata_cache, refresh=args.refresh_wikidata)
+    wd_rows = [r for rows in cache.values() for r in rows]
     items = group_wikidata(wd_rows)
     wd_by_name = defaultdict(list)
     for it in items:
@@ -368,6 +408,9 @@ def build(args):
                   f"({100 * matched / max(1, len(stations)):.1f}%); verified kana: **{with_kana}**")
     report.append(f"- Stations without a reading (shown as 'reading unavailable'): {len(stations) - with_kana}")
     report.append(f"- Stations without prefecture/region: {sum(1 for s in stations if not s['pref'])}")
+    if failed:
+        report.append(f"- ⚠ Wikidata timed out for prefecture(s) {failed}: their stations have no readings yet; "
+                      "the next run resumes from the cache")
 
     # ---- SQLite
     db_path = os.path.join(args.out, "nihon_tetsudo.sqlite")
