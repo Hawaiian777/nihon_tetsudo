@@ -5,6 +5,7 @@ import 'package:tetsudo_core/tetsudo_core.dart';
 
 import '../main.dart' show openMenu, menuIcon;
 import '../services/platform_services.dart';
+import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/settings.dart';
 import '../theme/neon_theme.dart';
@@ -34,7 +35,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _voice(AppState app) async {
     await app.voice.listen(
-      localeId: app.settings.ja ? 'ja_JP' : 'en_US',
+      localeId: speechLocales[app.settings.language] ?? 'en_US',
       onResult: (words, done) {
         if (!done || !mounted) return;
         _applyCommand(app, VoiceCommand.parse(words));
