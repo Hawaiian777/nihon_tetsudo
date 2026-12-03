@@ -190,7 +190,7 @@ class TicketPrefs {
 
 /// All user settings. Immutable; updated with [copyWith] and persisted as JSON.
 class Settings {
-  final String language; // 'ja' | 'en'
+  final String language; // 'en' | 'ja' | 'zh-Hant' | 'ko' | 'vi'
   final UiSize size;
   final Map<ColorKey, int> colors;
   final Map<DataStatus, int> statusColors;
@@ -218,7 +218,7 @@ class Settings {
   final Set<TrainCategory> preferredCategories;
 
   const Settings({
-    this.language = 'ja',
+    this.language = 'en',
     this.size = UiSize.standard,
     this.colors = const {},
     this.statusColors = const {},
@@ -405,7 +405,7 @@ class Settings {
 
     final names = (j['names'] as List?)?.cast<bool>() ?? const [true, true, true, false];
     return Settings(
-      language: j['lang'] as String? ?? 'ja',
+      language: j['lang'] as String? ?? 'en',
       size: _enum(UiSize.values, j['size'], UiSize.standard),
       colors: {
         for (final e in ((j['colors'] as Map?) ?? const {}).entries)
