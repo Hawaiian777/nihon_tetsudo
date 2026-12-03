@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:tetsudo_core/tetsudo_core.dart';
 
+import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import 'common.dart';
 import 'station_name.dart';
@@ -50,7 +51,7 @@ class _StationPickerState extends State<_StationPicker> {
                 onPressed: () async {
                   setState(() => _listening = true);
                   await app.voice.listen(
-                    localeId: app.settings.ja ? 'ja_JP' : 'en_US',
+                    localeId: speechLocales[app.settings.language] ?? 'en_US',
                     onResult: (w, done) {
                       _c.text = w;
                       _run(app, w);
