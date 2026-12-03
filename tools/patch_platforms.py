@@ -94,6 +94,55 @@ def android():
         s = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 23", s)
         write(g, s)
 
+    # Some plugins (e.g. file_picker) still declare compileSdk 34, but newer
+    # AndroidX libraries require ≥ 36 ("checkReleaseAarMetadata" failure).
+    # Force a modern compileSdk on every plugin module. Registered *before*
+    # Flutter's evaluationDependsOn(":app") so it runs ahead of AGP finalising.
+    for name in ("build.gradle.kts", "build.gradle"):
+        g = os.path.join(APP, "android", name)
+        if not os.path.exists(g):
+            continue
+        s = read(g)
+        if "NIHON_TETSUDO_COMPILE_SDK" in s:
+            continue
+        if name.endswith(".kts"):
+            block = """// NIHON_TETSUDO_COMPILE_SDK: force compileSdk 36 on plugin modules
+subprojects {
+    val forceCompileSdk: Project.() -> Unit = {
+        extensions.findByName("android")?.let { ext ->
+            val ok = runCatching {
+                ext.javaClass.getMethod("setCompileSdk", java.lang.Integer::class.java).invoke(ext, 36)
+            }.isSuccess
+            if (!ok) runCatching {
+                ext.javaClass.getMethod("compileSdkVersion", Int::class.javaPrimitiveType).invoke(ext, 36)
+            }
+        }
+    }
+    if (state.executed) forceCompileSdk() else afterEvaluate { forceCompileSdk() }
+}
+
+"""
+        else:
+            block = """// NIHON_TETSUDO_COMPILE_SDK: force compileSdk 36 on plugin modules
+subprojects { p ->
+    def force = {
+        def a = p.extensions.findByName("android")
+        if (a != null) {
+            try { a.compileSdk = 36 } catch (ignored) { try { a.compileSdkVersion(36) } catch (ignored2) {} }
+        }
+    }
+    if (p.state.executed) { force() } else { p.afterEvaluate { force() } }
+}
+
+"""
+        i = s.find("evaluationDependsOn")
+        if i >= 0:
+            start = s.rfind("subprojects", 0, i)
+            s = s[:start] + block + s[start:]
+        else:
+            s = s + "\n" + block
+        write(g, s)
+
     res = os.path.join(APP, "android", "app", "src", "main", "res")
     for d, px in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
         resize(ICON, os.path.join(res, f"mipmap-{d}", "ic_launcher.png"), px)
