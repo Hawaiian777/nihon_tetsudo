@@ -65,8 +65,16 @@ class _NihonTetsudoAppState extends State<NihonTetsudoApp> {
       title: '日本鉄道 Nihon Tetsudō',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(neon),
-      locale: Locale(app.settings.language),
-      supportedLocales: const [Locale('ja'), Locale('en')],
+      locale: app.settings.language == 'zh-Hant'
+          ? const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant')
+          : Locale(app.settings.language),
+      supportedLocales: const [
+        Locale('en'),
+        Locale('ja'),
+        Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+        Locale('ko'),
+        Locale('vi'),
+      ],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
