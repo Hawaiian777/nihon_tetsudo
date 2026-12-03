@@ -5,5 +5,8 @@ linter:
     prefer_const_literals_to_create_immutables: false
     directives_ordering: false
 analyzer:
+  # Ignore stray .dart files directly in app/ (left over from a flattened upload).
+  exclude:
+    - "*.dart"
   errors:
     deprecated_member_use: ignore
