@@ -38,12 +38,17 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(app.t('settings'))),
       body: ListView(padding: const EdgeInsets.all(12), children: [
-        SectionTitle('言語', 'Language'),
-        SegmentedButton<String>(
-          segments: [for (final e in supportedLanguages.entries) ButtonSegment(value: e.key, label: Text(e.value))],
-          selected: {s.language},
-          onSelectionChanged: (v) => up(s.copyWith(language: v.first)),
-        ),
+        SectionTitle('言語 · Language', 'Language · 言語'),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final e in supportedLanguages.entries)
+            ChoiceChip(label: Text(e.value), selected: s.language == e.key, onSelected: (_) => up(s.copyWith(language: e.key))),
+        ]),
+        if (s.language != 'en' && s.language != 'ja')
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Some screens are shown in English for this language for now.',
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
         SectionTitle('表示', 'Appearance'),
         Wrap(spacing: 6, children: [
           for (final u in UiSize.values)
