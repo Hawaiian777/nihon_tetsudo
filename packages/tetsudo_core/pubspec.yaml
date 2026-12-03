@@ -1,0 +1,11 @@
+name: tetsudo_core
+description: Platform-independent railway engine for 日本鉄道 (Nihon Tetsudō) — GTFS import, RAPTOR routing, JST service-day time, holidays, fares, live overlays, Ticketed Passenger logic.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^4.0.0

@@ -1,0 +1,50 @@
+name: nihon_tetsudo
+description: 日本鉄道 にほんてつどう Nihon Tetsudō — Japan Railway Navigator.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.32.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  tetsudo_core:
+    path: ../packages/tetsudo_core
+
+  shared_preferences: ^2.3.2
+  path_provider: ^2.1.4
+  http: ^1.2.2
+  archive: ">=3.6.1 <5.0.0"
+  crypto: ^3.0.5
+  file_picker: ^8.1.2
+  geolocator: ^13.0.1
+  flutter_tts: ^4.1.0
+  speech_to_text: ^7.0.0
+  flutter_local_notifications: ^17.2.3
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  url_launcher: ^6.3.0
+  share_plus: ^10.1.0
+  pdf: ^3.11.1
+  printing: ^5.13.2
+  wakelock_plus: ^1.2.8
+  flutter_secure_storage: ^9.2.2
+  battery_plus: ^6.0.3
+  connectivity_plus: ^6.0.5
+  audioplayers: ^6.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/data/
+    - assets/icon/
+    - assets/sounds/

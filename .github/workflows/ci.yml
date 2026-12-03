@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core:
+    name: Core engine tests (Dart)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - name: Test tetsudo_core
+        working-directory: packages/tetsudo_core
+        run: |
+          dart pub get
+          dart analyze --fatal-warnings
+          dart test --reporter expanded
+
+  tools:
+    name: Data tools (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Build dataset from fictional fixture
+        run: |
+          python3 tools/build_dataset.py \
+            --n02-stations tools/fixtures/n02_stations_fixture.geojson \
+            --n02-sections tools/fixtures/n02_sections_fixture.geojson \
+            --wikidata-cache tools/fixtures/wikidata_fixture.json \
+            --out /tmp/out --version ci
+          test -f /tmp/out/nihon_tetsudo.sqlite
+          test -f /tmp/out/pack-hokkaido.json.gz
+          python3 tools/test_build_dataset.py /tmp/out
+
+  app:
+    name: Flutter analyze & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Generate platform folders
+        run: tools/bootstrap_platforms.sh
+      - name: Analyze
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+      - name: Test
+        working-directory: app
+        run: flutter test

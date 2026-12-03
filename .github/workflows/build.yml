@@ -1,0 +1,127 @@
+name: Build apps
+
+# Builds every supported platform. Runs on version tags (v1.0.0 …) and on demand.
+# Signing: the APK is signed with the Flutter debug key (installable by
+# sideloading; see docs/BUILDING.md to add your own release keystore). iOS is built
+# without code signing — see docs/BUILDING.md for distributing to devices.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      data_base_url:
+        description: "Where the app downloads data packs (default: this repo's data-latest release)"
+        required: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+env:
+  DATA_BASE_URL: ${{ inputs.data_base_url || format('https://github.com/{0}/releases/download/data-latest/', github.repository) }}
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: tools/bootstrap_platforms.sh
+      - name: Bundle Hokkaidō pack for out-of-the-box offline use (if published)
+        run: tools/fetch_bundled_packs.sh "$DATA_BASE_URL" hokkaido || true
+      - name: Build APK
+        working-directory: app
+        run: flutter build apk --release --dart-define=DATA_BASE_URL=$DATA_BASE_URL
+      - run: mkdir -p dist && cp app/build/app/outputs/flutter-apk/app-release.apk dist/NihonTetsudo-${{ github.ref_name }}-android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android-apk, path: dist/*.apk }
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Generate platform folders
+        shell: bash
+        run: tools/bootstrap_platforms.sh
+      - name: Build EXE
+        working-directory: app
+        run: flutter build windows --release --dart-define=DATA_BASE_URL=${{ env.DATA_BASE_URL }}
+      - name: Portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath dist/NihonTetsudo-${{ github.ref_name }}-windows-portable.zip
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /DAppVersion=${{ github.ref_name }} tools\windows\installer.iss
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/* }
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: tools/bootstrap_platforms.sh
+      - name: Build PWA
+        working-directory: app
+        run: |
+          flutter build web --release --base-href "/${{ github.event.repository.name }}/" \
+            --dart-define=DATA_BASE_URL=
+      - name: Serve data packs from the same origin (no CORS issues)
+        run: tools/fetch_bundled_packs.sh "https://github.com/${{ github.repository }}/releases/download/data-latest/" all app/build/web/data || true
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: app/build/web }
+      - run: cd app/build && zip -qr ../../NihonTetsudo-web.zip web
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: NihonTetsudo-web.zip }
+
+  pages:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: web
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: tools/bootstrap_platforms.sh
+      - name: Build iOS / iPadOS (unsigned)
+        working-directory: app
+        run: flutter build ios --release --no-codesign --dart-define=DATA_BASE_URL=$DATA_BASE_URL
+      - run: |
+          mkdir -p dist && cd app/build/ios/iphoneos
+          zip -qr ../../../../dist/NihonTetsudo-${{ github.ref_name }}-ios-unsigned.zip Runner.app
+      - uses: actions/upload-artifact@v4
+        with: { name: ios-unsigned, path: dist/*.zip }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, windows, web, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - name: Publish GitHub Release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "${{ github.ref_name }}" --title "日本鉄道 ${{ github.ref_name }}" \
+            --notes-file CHANGELOG.md artifacts/*/* || \
+          gh release upload "${{ github.ref_name }}" artifacts/*/* --clobber

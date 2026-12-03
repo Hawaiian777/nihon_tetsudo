@@ -1,0 +1,73 @@
+name: Build railway data packs
+
+# Builds the nationwide station/line packs from MLIT N02 + Wikidata (and any
+# redistributable GTFS feeds listed in tools/feeds.json), then publishes them
+# to the "data-latest" release that the apps download from.
+on:
+  workflow_dispatch:
+    inputs:
+      n02_url:
+        description: "N02 zip URL from https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html (check the latest edition)"
+        required: true
+      n02_edition:
+        description: "Edition label, e.g. N02-25"
+        required: true
+        default: "N02-25"
+  schedule:
+    - cron: "17 3 1 * *" # monthly refresh of Wikidata readings (uses cached N02 from the last release)
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: dart-lang/setup-dart@v1
+      - name: Install GDAL (only needed if the N02 zip has shapefiles but no GeoJSON)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gdal-bin
+      - name: Get N02
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p work && cd work
+          if [ -n "${{ inputs.n02_url }}" ]; then
+            curl -fL --retry 3 -o n02.zip "${{ inputs.n02_url }}"
+          else
+            gh release download data-latest -p n02-source.zip -O n02.zip
+          fi
+          unzip -oq n02.zip -d n02
+          ST=$(find n02 -iname '*Station*.geojson' | grep -i utf -m1 || find n02 -iname '*Station*.geojson' -m1 || true)
+          RS=$(find n02 -iname '*RailroadSection*.geojson' | grep -i utf -m1 || find n02 -iname '*RailroadSection*.geojson' -m1 || true)
+          if [ -z "$ST" ]; then
+            SHP=$(find n02 -iname '*Station*.shp' -m1); ogr2ogr -f GeoJSON -t_srs EPSG:4326 st.geojson "$SHP"; ST=st.geojson
+          fi
+          if [ -z "$RS" ]; then
+            SHP=$(find n02 -iname '*RailroadSection*.shp' -m1); ogr2ogr -f GeoJSON -t_srs EPSG:4326 rs.geojson "$SHP"; RS=rs.geojson
+          fi
+          echo "ST=work/$ST" >> $GITHUB_ENV
+          echo "RS=work/$RS" >> $GITHUB_ENV
+      - name: Wikidata cache from previous release (speeds up builds)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release download data-latest -p wikidata-cache.json -O work/wikidata-cache.json || true
+      - name: Build packs
+        run: |
+          python3 tools/build_dataset.py --n02-stations "$ST" --n02-sections "$RS" \
+            --n02-edition "${{ inputs.n02_edition || 'N02' }}" \
+            --wikidata-cache work/wikidata-cache.json --fetch-wikidata \
+            $([ "${{ github.event_name }}" = "schedule" ] && echo --refresh-wikidata) \
+            --out dist/data
+      - name: Redistributable GTFS timetable packs (tools/feeds.json)
+        run: |
+          cd packages/tetsudo_core && dart pub get && cd ../..
+          python3 tools/build_gtfs_packs.py tools/feeds.json dist/data
+      - name: Publish to data-latest release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp work/wikidata-cache.json dist/data/ 2>/dev/null || true
+          [ -n "${{ inputs.n02_url }}" ] && cp work/n02.zip dist/data/n02-source.zip || true
+          gh release view data-latest >/dev/null 2>&1 || gh release create data-latest --prerelease \
+            --title "Railway data (latest)" --notes "Generated data packs. See build-report.md."
+          gh release upload data-latest dist/data/* --clobber

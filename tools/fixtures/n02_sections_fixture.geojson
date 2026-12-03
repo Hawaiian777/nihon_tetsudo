@@ -1,0 +1,1 @@
+{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"N02_001": "11", "N02_002": "4", "N02_003": "試験線", "N02_004": "試験鉄道"}, "geometry": {"type": "LineString", "coordinates": [[141.0, 43.0], [141.05, 43.00001], [141.1, 43.0]]}}]}

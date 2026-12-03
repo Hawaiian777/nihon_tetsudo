@@ -1,0 +1,4 @@
+{
+  "_comment": "Timetable feeds built into public packs by .github/workflows/data.yml. Add ONLY feeds whose licence permits redistribution (e.g. CC BY 4.0), verified on the publisher's page. Feeds without a stated licence must not be listed here — users can import them personally in the app.",
+  "feeds": []
+}

@@ -1,0 +1,28 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+*.iml
+.idea/
+.vscode/
+# Generated platform folders (recreate with tools/bootstrap_platforms.sh)
+app/android/
+app/ios/
+app/windows/
+app/web/
+app/linux/
+app/macos/
+# Data builds
+dist/
+work/
+app/assets/data/*.json.gz
+app/assets/data/packs.json
+# Secrets — never commit
+*.jks
+*.keystore
+key.properties
+.env
+__pycache__/
