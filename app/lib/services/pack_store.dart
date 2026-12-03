@@ -69,7 +69,7 @@ DataPack decodePackBytes(Uint8List gz) {
 }
 
 Uint8List encodePackBytes(DataPack p) =>
-    Uint8List.fromList(GZipEncoder().encode(utf8.encode(jsonEncode(p.toJson())))!);
+    Uint8List.fromList(GZipEncoder().encode(utf8.encode(jsonEncode(p.toJson()))));
 
 class PackStore {
   final FileStore files = FileStore.create();
